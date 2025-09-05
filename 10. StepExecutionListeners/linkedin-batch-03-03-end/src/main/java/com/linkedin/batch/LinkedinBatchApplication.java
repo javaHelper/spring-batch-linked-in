@@ -1,173 +1,197 @@
 package com.linkedin.batch;
 
 import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
 import org.springframework.batch.core.Step;
 import org.springframework.batch.core.StepExecutionListener;
-import org.springframework.batch.core.configuration.annotation.EnableBatchProcessing;
-import org.springframework.batch.core.configuration.annotation.JobBuilderFactory;
-import org.springframework.batch.core.configuration.annotation.StepBuilderFactory;
+import org.springframework.batch.core.job.builder.JobBuilder;
 import org.springframework.batch.core.job.flow.JobExecutionDecider;
+import org.springframework.batch.core.launch.JobLauncher;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
 import org.springframework.batch.repeat.RepeatStatus;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
+import org.springframework.transaction.PlatformTransactionManager;
 
 @SpringBootApplication
-@EnableBatchProcessing
 public class LinkedinBatchApplication {
 
-	@Autowired
-	public JobBuilderFactory jobBuilderFactory;
+    @Autowired
+    private JobRepository jobRepository;
 
-	@Autowired
-	public StepBuilderFactory stepBuilderFactory;
+    @Autowired
+    private PlatformTransactionManager manager;
 
-	@Bean
-	public JobExecutionDecider decider() {
-		return new DeliveryDecider();
-	}
+    @Bean
+    public JobExecutionDecider decider() {
+        return new DeliveryDecider();
+    }
 
-	@Bean
-	public JobExecutionDecider receiptDecider() {
-		return new ReceiptDecider();
-	}
+    @Bean
+    public JobExecutionDecider receiptDecider() {
+        return new ReceiptDecider();
+    }
 
-	@Bean
-	public StepExecutionListener selectFlowerListener() {
-		return new FlowersSelectionStepExecutionListener();
-	}
+    @Bean
+    public StepExecutionListener selectFlowerListener() {
+        return new FlowersSelectionStepExecutionListener();
+    }
 
-	@Bean
-	public Step selectFlowersStep() {
-		return this.stepBuilderFactory.get("selectFlowersStep")
-				.tasklet((contribution, chunkContext) -> {
-					System.out.println("Gathering flowers for order.");
-					return RepeatStatus.FINISHED;
-				}).listener(selectFlowerListener()).build();
-	}
+    @Bean
+    public Step selectFlowersStep() {
+        return new StepBuilder("selectFlowersStep", jobRepository)
+                .tasklet((contribution, chunkContext) -> {
+                    System.out.println("Gathering flowers for order.");
+                    return RepeatStatus.FINISHED;
+                }, manager)
+                .listener(selectFlowerListener())
+                .build();
+    }
 
-	@Bean
-	public Step removeThornsStep() {
-		return this.stepBuilderFactory.get("removeThornsStep")
-				.tasklet((contribution, chunkContext) -> {
-					System.out.println("Remove thorns from roses.");
-					return RepeatStatus.FINISHED;
-				}).build();
-	}
+    @Bean
+    public Step removeThornsStep() {
+        return new StepBuilder("removeThornsStep", jobRepository)
+                .tasklet((contribution, chunkContext) -> {
+                    System.out.println("Remove thorns from roses.");
+                    return RepeatStatus.FINISHED;
+                }, manager)
+                .build();
+    }
 
-	@Bean
-	public Step arrangeFlowersStep() {
-		return this.stepBuilderFactory.get("arrangeFlowersStep")
-				.tasklet((contribution, chunkContext) -> {
-					System.out.println("Arranging flowers for order.");
-					return RepeatStatus.FINISHED;
-				}).build();
-	}
+    @Bean
+    public Step arrangeFlowersStep() {
+        return new StepBuilder("arrangeFlowersStep", jobRepository)
+                .tasklet((contribution, chunkContext) -> {
+                    System.out.println("Arranging flowers for order.");
+                    return RepeatStatus.FINISHED;
+                }, manager)
+                .build();
+    }
 
-	@Bean
-	public Job prepareFlowers() {
-		return this.jobBuilderFactory.get("prepareFlowersJob")
-				.start(selectFlowersStep())
-				.on("TRIM_REQUIRED").to(removeThornsStep()).next(arrangeFlowersStep())
-				.from(selectFlowersStep())
-				.on("NO_TRIM_REQUIRED").to(arrangeFlowersStep())
-				.end()
-				.build();
-	}
+    @Bean
+    public Job prepareFlowers() {
+        return new JobBuilder("prepareFlowersJob", jobRepository)
+                .start(selectFlowersStep())
+                .on("TRIM_REQUIRED").to(removeThornsStep()).next(arrangeFlowersStep())
+                .from(selectFlowersStep())
+                .on("NO_TRIM_REQUIRED").to(arrangeFlowersStep())
+                .end()
+                .build();
+    }
 
-	@Bean
-	public Step thankCustomerStep() {
-		return this.stepBuilderFactory.get("thankCustomerStep")
-				.tasklet((contribution, chunkContext) -> {
-					System.out.println("Thanking the customer.");
-					return RepeatStatus.FINISHED;
-				}).build();
-	}
+    @Bean
+    public Step thankCustomerStep() {
+        return new StepBuilder("thankCustomerStep", jobRepository)
+                .tasklet((contribution, chunkContext) -> {
+                    System.out.println("Thanking the customer.");
+                    return RepeatStatus.FINISHED;
+                }, manager)
+                .build();
+    }
 
-	@Bean
-	public Step refundStep() {
-		return this.stepBuilderFactory.get("refundStep")
-				.tasklet((contribution, chunkContext) -> {
-					System.out.println("Refunding customer money.");
-					return RepeatStatus.FINISHED;
-				}).build();
-	}
-	@Bean
-	public Step leaveAtDoorStep() {
-		return this.stepBuilderFactory.get("leaveAtDoorStep")
-				.tasklet((contribution, chunkContext) -> {
-					System.out.println("Leaving the package at the door.");
-					return RepeatStatus.FINISHED;
-				}).build();
-	}
+    @Bean
+    public Step refundStep() {
+        return new StepBuilder("refundStep", jobRepository)
+                .tasklet((contribution, chunkContext) -> {
+                    System.out.println("Refunding customer money.");
+                    return RepeatStatus.FINISHED;
+                }, manager)
+                .build();
+    }
 
-	@Bean
-	public Step storePackageStep() {
-		return this.stepBuilderFactory.get("storePackageStep")
-				.tasklet((contribution, chunkContext) -> {
-					System.out.println("Storing the package while the customer address is located.");
-					return RepeatStatus.FINISHED;
-				}).build();
-	}
+    @Bean
+    public Step leaveAtDoorStep() {
+        return new StepBuilder("leaveAtDoorStep", jobRepository)
+                .tasklet((contribution, chunkContext) -> {
+                    System.out.println("Leaving the package at the door.");
+                    return RepeatStatus.FINISHED;
+                }, manager)
+                .build();
+    }
 
-	@Bean
-	public Step givePackageToCustomerStep() {
-		return this.stepBuilderFactory.get("givePackageToCustomer")
-				.tasklet((contribution, chunkContext) -> {
-					System.out.println("Given the package to the customer.");
-					return RepeatStatus.FINISHED;
-				}).build();
-	}
+    @Bean
+    public Step storePackageStep() {
+        return new StepBuilder("storePackageStep", jobRepository)
+                .tasklet((contribution, chunkContext) -> {
+                    System.out.println("Storing the package while the customer address is located.");
+                    return RepeatStatus.FINISHED;
+                }, manager).build();
+    }
 
-	@Bean
-	public Step driveToAddressStep() {
+    @Bean
+    public Step givePackageToCustomerStep() {
+        return new StepBuilder("givePackageToCustomer", jobRepository)
+                .tasklet((contribution, chunkContext) -> {
+                    System.out.println("Given the package to the customer.");
+                    return RepeatStatus.FINISHED;
+                }, manager)
+                .build();
+    }
 
-		boolean GOT_LOST = false;
-		return this.stepBuilderFactory.get("driveToAddressStep")
-				.tasklet((contribution, chunkContext) -> {
+    @Bean
+    public Step driveToAddressStep() {
 
-					if(GOT_LOST) {
-						throw new RuntimeException("Got lost driving to the address");
-					}
+        boolean GOT_LOST = false;
+        return new StepBuilder("driveToAddressStep", jobRepository)
+                .tasklet((contribution, chunkContext) -> {
 
-					System.out.println("Successfully arrived at the address.");
-					return RepeatStatus.FINISHED;
-				}).build();
-	}
+                    if (GOT_LOST) {
+                        throw new RuntimeException("Got lost driving to the address");
+                    }
 
-	@Bean
-	public Step packageItemStep() {
-		return this.stepBuilderFactory.get("packageItemStep").tasklet((contribution, chunkContext) -> {
-			String item = chunkContext.getStepContext().getJobParameters().get("item").toString();
-			String date = chunkContext.getStepContext().getJobParameters().get("run.date").toString();
+                    System.out.println("Successfully arrived at the address.");
+                    return RepeatStatus.FINISHED;
+                }, manager)
+                .build();
+    }
 
-			System.out.println(String.format("The %s has been packaged on %s.", item, date));
-			return RepeatStatus.FINISHED;
-		}).build();
-	}
+    @Bean
+    public Step packageItemStep() {
+        return new StepBuilder("packageItemStep", jobRepository)
+                .tasklet((contribution, chunkContext) -> {
+                    String item = chunkContext.getStepContext().getJobParameters().get("item").toString();
+                    String date = chunkContext.getStepContext().getJobParameters().get("run.date").toString();
 
-	@Bean
-	public Job deliverPackageJob() {
-		return this.jobBuilderFactory.get("deliverPackageJob")
-				.start(packageItemStep())
-				.next(driveToAddressStep())
-					.on("FAILED").fail()
-				.from(driveToAddressStep())
-					.on("*").to(decider())
-						.on("PRESENT").to(givePackageToCustomerStep())
-							.next(receiptDecider()).on("CORRECT").to(thankCustomerStep())
-							.from(receiptDecider()).on("INCORRECT").to(refundStep())
-				.from(decider())
-				.on("NOT_PRESENT").to(leaveAtDoorStep())
-				.end()
-				.build();
-	}
+                    System.out.println(String.format("The %s has been packaged on %s.", item, date));
+                    return RepeatStatus.FINISHED;
+                }, manager).build();
+    }
+
+    @Bean
+    public Job deliverPackageJob() {
+        return new JobBuilder("deliverPackageJob", jobRepository)
+                .start(packageItemStep())
+                .next(driveToAddressStep())
+                .on("FAILED").fail()
+                .from(driveToAddressStep())
+                .on("*").to(decider())
+                .on("PRESENT").to(givePackageToCustomerStep())
+                .next(receiptDecider()).on("CORRECT").to(thankCustomerStep())
+                .from(receiptDecider()).on("INCORRECT").to(refundStep())
+                .from(decider())
+                .on("NOT_PRESENT").to(leaveAtDoorStep())
+                .end()
+                .build();
+    }
 
 
+    public static void main(String[] args) {
+        ConfigurableApplicationContext context = SpringApplication.run(LinkedinBatchApplication.class,
+                "item=Apple Laptop", "run.date(date)=2021/12/12", "type=roses");
+        JobLauncher jobLauncher = context.getBean(JobLauncher.class);
+        Job deliverPackageJob = context.getBean("deliverPackageJob", Job.class);
 
-	public static void main(String[] args) {
-		SpringApplication.run(LinkedinBatchApplication.class, "item=Apple Laptop", "run.date(date)=2021/12/12", "type=roses");
-	}
+        try {
+            JobExecution jobExecution = jobLauncher.run(deliverPackageJob, new JobParameters());
+            System.out.println("STATUS :" + jobExecution.getStatus());
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
 
 }

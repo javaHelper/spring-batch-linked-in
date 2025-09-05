@@ -16,5 +16,4 @@ public class ReceiptDecider implements JobExecutionDecider {
 		System.out.println("The item delivered is: " + exitCode);
 		return new FlowExecutionStatus(exitCode);
 	}
-
 }

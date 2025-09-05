@@ -1,7 +1,5 @@
 package com.linkedin.batch;
 
-import java.time.LocalDateTime;
-
 import org.quartz.JobBuilder;
 import org.quartz.JobDetail;
 import org.quartz.JobExecutionContext;
@@ -10,105 +8,121 @@ import org.quartz.SimpleScheduleBuilder;
 import org.quartz.Trigger;
 import org.quartz.TriggerBuilder;
 import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
 import org.springframework.batch.core.JobParameters;
 import org.springframework.batch.core.JobParametersBuilder;
 import org.springframework.batch.core.JobParametersInvalidException;
 import org.springframework.batch.core.Step;
 import org.springframework.batch.core.StepContribution;
 import org.springframework.batch.core.configuration.annotation.EnableBatchProcessing;
-import org.springframework.batch.core.configuration.annotation.JobBuilderFactory;
-import org.springframework.batch.core.configuration.annotation.StepBuilderFactory;
 import org.springframework.batch.core.explore.JobExplorer;
 import org.springframework.batch.core.launch.JobLauncher;
 import org.springframework.batch.core.launch.support.RunIdIncrementer;
 import org.springframework.batch.core.repository.JobExecutionAlreadyRunningException;
 import org.springframework.batch.core.repository.JobInstanceAlreadyCompleteException;
+import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.repository.JobRestartException;
 import org.springframework.batch.core.scope.context.ChunkContext;
+import org.springframework.batch.core.step.builder.StepBuilder;
 import org.springframework.batch.core.step.tasklet.Tasklet;
 import org.springframework.batch.repeat.RepeatStatus;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.quartz.QuartzJobBean;
+import org.springframework.transaction.PlatformTransactionManager;
+
+import java.time.LocalDateTime;
 
 @SpringBootApplication
 @EnableBatchProcessing
 @EnableScheduling
 public class LinkedinBatchApplication extends QuartzJobBean {
 
-	@Autowired
-	public JobBuilderFactory jobBuilderFactory;
+    @Autowired
+    private JobRepository jobRepository;
 
-	@Autowired
-	public StepBuilderFactory stepBuilderFactory;
+    @Autowired
+    private PlatformTransactionManager manager;
 
-	@Autowired
-	public JobLauncher jobLauncher;
+    @Autowired
+    public JobLauncher jobLauncher;
 
-	@Autowired
-	public JobExplorer jobExplorer;
+    @Autowired
+    public JobExplorer jobExplorer;
 
-	@Bean
-	public Trigger trigger() {
-		SimpleScheduleBuilder scheduleBuilder = SimpleScheduleBuilder
-				.simpleSchedule()
-				.withIntervalInSeconds(30)
-				.repeatForever();
-		
-		return TriggerBuilder.newTrigger()
-				.forJob(jobDetail())
-				.withSchedule(scheduleBuilder)
-				.build();
-	}
-	
-	@Bean
-	public JobDetail jobDetail() {
-		return JobBuilder.newJob(LinkedinBatchApplication.class)
-				.storeDurably()
-				.build();
-	}
-	
-	@Override
-	protected void executeInternal(JobExecutionContext context) throws JobExecutionException {
-		JobParameters parameters = new JobParametersBuilder(jobExplorer)
-				.getNextJobParameters(job())
-				.toJobParameters();
-		
-		try {
-			
-			this.jobLauncher.run(job(), parameters);
-			
-		} catch (JobExecutionAlreadyRunningException | JobRestartException | JobInstanceAlreadyCompleteException
-				| JobParametersInvalidException e) {
-			// TODO Auto-generated catch block
-			e.printStackTrace();
-		}
-		
-	}
+    @Bean
+    public Trigger trigger() {
+        SimpleScheduleBuilder scheduleBuilder = SimpleScheduleBuilder
+                .simpleSchedule()
+                .withIntervalInSeconds(30)
+                .repeatForever();
 
-	@Bean
-	public Step step() {
-		return this.stepBuilderFactory.get("step").tasklet(new Tasklet() {
-			
-			@Override
-			public RepeatStatus execute(StepContribution contribution, ChunkContext chunkContext) throws Exception {
-				System.out.println("The run time is: " + LocalDateTime.now());
-				return RepeatStatus.FINISHED;
-			}
-		}).build();
+        return TriggerBuilder.newTrigger()
+                .forJob(jobDetail())
+                .withSchedule(scheduleBuilder)
+                .build();
+    }
 
-	}
+    @Bean
+    public JobDetail jobDetail() {
+        return JobBuilder.newJob(LinkedinBatchApplication.class)
+                .storeDurably()
+                .build();
+    }
 
-	@Bean
-	public Job job() {
-		return this.jobBuilderFactory.get("job").incrementer(new RunIdIncrementer()).start(step()).build();
-	}
+    @Override
+    protected void executeInternal(JobExecutionContext context) throws JobExecutionException {
+        JobParameters parameters = new JobParametersBuilder(jobExplorer)
+                .getNextJobParameters(job())
+                .toJobParameters();
 
-	public static void main(String[] args) {
-		SpringApplication.run(LinkedinBatchApplication.class, args);
-	}
+        try {
+
+            this.jobLauncher.run(job(), parameters);
+
+        } catch (JobExecutionAlreadyRunningException | JobRestartException | JobInstanceAlreadyCompleteException
+                 | JobParametersInvalidException e) {
+            // TODO Auto-generated catch block
+            e.printStackTrace();
+        }
+
+    }
+
+    @Bean
+    public Step step() {
+        return new StepBuilder("step", jobRepository)
+                .tasklet(new Tasklet() {
+                    @Override
+                    public RepeatStatus execute(StepContribution contribution, ChunkContext chunkContext) throws Exception {
+                        System.out.println("The run time is: " + LocalDateTime.now());
+                        return RepeatStatus.FINISHED;
+                    }
+                }, manager).build();
+    }
+
+    @Bean
+    public Job job() {
+        return new org.springframework.batch.core.job.builder.JobBuilder("job",jobRepository)
+                .incrementer(new RunIdIncrementer())
+                .start(step())
+                .build();
+    }
+
+    public static void main(String[] args) {
+        ConfigurableApplicationContext context = SpringApplication.run(LinkedinBatchApplication.class, args);
+        JobLauncher jobLauncher = context.getBean(JobLauncher.class);
+        Job deliverPackageJob = context.getBean("job", Job.class);
+
+        try {
+            JobExecution jobExecution = jobLauncher.run(deliverPackageJob, new JobParameters());
+            System.out.println("STATUS :" + jobExecution.getStatus());
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
 
 }

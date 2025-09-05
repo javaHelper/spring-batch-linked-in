@@ -20,5 +20,4 @@ public class OrderRowMapper implements RowMapper<Order> {
 		order.setShipDate(rs.getDate("ship_date"));
 		return order;
 	}
-
 }

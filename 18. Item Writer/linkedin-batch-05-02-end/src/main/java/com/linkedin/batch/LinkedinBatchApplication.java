@@ -1,16 +1,14 @@
 package com.linkedin.batch;
 
-import java.io.File;
-import java.io.IOException;
-
-import javax.sql.DataSource;
-
 import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
 import org.springframework.batch.core.Step;
-import org.springframework.batch.core.configuration.annotation.EnableBatchProcessing;
-import org.springframework.batch.core.configuration.annotation.JobBuilderFactory;
-import org.springframework.batch.core.configuration.annotation.StepBuilderFactory;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.launch.JobLauncher;
 import org.springframework.batch.core.launch.support.RunIdIncrementer;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
 import org.springframework.batch.item.ItemReader;
 import org.springframework.batch.item.ItemWriter;
 import org.springframework.batch.item.database.PagingQueryProvider;
@@ -22,12 +20,16 @@ import org.springframework.batch.item.file.transform.DelimitedLineAggregator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.FileSystemResource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+import javax.sql.DataSource;
+import java.io.File;
+import java.io.IOException;
 
 @SpringBootApplication
-@EnableBatchProcessing
 public class LinkedinBatchApplication {
 
     public static String[] names = new String[]{"orderId", "firstName", "lastName", "email", "cost", "itemId",
@@ -37,19 +39,19 @@ public class LinkedinBatchApplication {
             + "from orders order by order_id";
 
     @Autowired
-    public JobBuilderFactory jobBuilderFactory;
+    private JobRepository jobRepository;
 
     @Autowired
-    public StepBuilderFactory stepBuilderFactory;
+    public PlatformTransactionManager manager;
 
     @Autowired
     public DataSource dataSource;
 
     @Bean
     public ItemWriter<Order> itemWriter() throws IOException {
-    	String orderOutputPath = File.createTempFile("customerOutput", ".out").getAbsolutePath();
-		System.out.println(">> Output Path = "+orderOutputPath);
-    	
+        String orderOutputPath = File.createTempFile("customerOutput", ".out").getAbsolutePath();
+        System.out.println(">> Output Path = " + orderOutputPath);
+
         FlatFileItemWriter<Order> itemWriter = new FlatFileItemWriter<Order>();
 
         itemWriter.setResource(new FileSystemResource(orderOutputPath));
@@ -91,22 +93,31 @@ public class LinkedinBatchApplication {
 
     @Bean
     public Step chunkBasedStep() throws Exception {
-        return this.stepBuilderFactory.get("chunkBasedStep")
-        		.<Order, Order>chunk(10)
-        		.reader(itemReader())
+        return new StepBuilder("chunkBasedStep", jobRepository)
+                .<Order, Order>chunk(10, manager)
+                .reader(itemReader())
                 .writer(itemWriter())
                 .build();
     }
 
     @Bean
     public Job job() throws Exception {
-        return this.jobBuilderFactory.get("job")
-        		.incrementer(new RunIdIncrementer())
-        		.start(chunkBasedStep()).build();
+        return new JobBuilder("job", jobRepository)
+                .incrementer(new RunIdIncrementer())
+                .start(chunkBasedStep()).build();
     }
 
     public static void main(String[] args) {
-        SpringApplication.run(LinkedinBatchApplication.class, args);
+        ConfigurableApplicationContext context = SpringApplication.run(LinkedinBatchApplication.class, args);
+        JobLauncher jobLauncher = context.getBean(JobLauncher.class);
+        Job deliverPackageJob = context.getBean("job", Job.class);
+
+        try {
+            JobExecution jobExecution = jobLauncher.run(deliverPackageJob, new JobParameters());
+            System.out.println("STATUS :" + jobExecution.getStatus());
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
     }
 
 }

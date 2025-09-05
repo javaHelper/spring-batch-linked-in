@@ -18,7 +18,5 @@ public class OrderItemPreparedStatementSetter implements ItemPreparedStatementSe
 		ps.setString(6, item.getItemName());
 		ps.setBigDecimal(7, item.getCost());
 		ps.setDate(8, new Date(item.getShipDate().getTime()));
-
 	}
-
 }

@@ -1,10 +1,10 @@
 package com.linkedin.batch;
 
+import org.springframework.batch.item.database.ItemPreparedStatementSetter;
+
 import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
-
-import org.springframework.batch.item.database.ItemPreparedStatementSetter;
 
 public class OrderItemPreparedStatementSetter implements ItemPreparedStatementSetter<Order> {
 
@@ -18,7 +18,5 @@ public class OrderItemPreparedStatementSetter implements ItemPreparedStatementSe
 		ps.setString(6, item.getItemName());
 		ps.setBigDecimal(7, item.getCost());
 		ps.setDate(8, new Date(item.getShipDate().getTime()));
-
 	}
-
 }

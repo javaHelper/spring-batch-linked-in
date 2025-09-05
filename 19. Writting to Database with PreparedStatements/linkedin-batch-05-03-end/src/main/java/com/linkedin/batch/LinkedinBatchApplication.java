@@ -1,95 +1,108 @@
 package com.linkedin.batch;
 
-import javax.sql.DataSource;
-
 import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
 import org.springframework.batch.core.Step;
-import org.springframework.batch.core.configuration.annotation.EnableBatchProcessing;
-import org.springframework.batch.core.configuration.annotation.JobBuilderFactory;
-import org.springframework.batch.core.configuration.annotation.StepBuilderFactory;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.launch.JobLauncher;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
 import org.springframework.batch.item.ItemReader;
 import org.springframework.batch.item.ItemWriter;
 import org.springframework.batch.item.database.PagingQueryProvider;
 import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
 import org.springframework.batch.item.database.builder.JdbcPagingItemReaderBuilder;
 import org.springframework.batch.item.database.support.SqlPagingQueryProviderFactoryBean;
-import org.springframework.batch.item.file.FlatFileItemWriter;
-import org.springframework.batch.item.file.transform.BeanWrapperFieldExtractor;
-import org.springframework.batch.item.file.transform.DelimitedLineAggregator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
-import org.springframework.core.io.FileSystemResource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+import javax.sql.DataSource;
 
 @SpringBootApplication
-@EnableBatchProcessing
 public class LinkedinBatchApplication {
 
-	public static String[] names = new String[] { "orderId", "firstName", "lastName", "email", "cost", "itemId",
-			"itemName", "shipDate" };
-	
-	public static String ORDER_SQL = "select order_id, first_name, last_name, email, cost, item_id, item_name, ship_date "
-			+ "from orders order by order_id";
-	
-	public static String INSERT_ORDER_SQL = "insert into "
-			+ "SHIPPED_ORDER_OUTPUT(order_id, first_name, last_name, email, item_id, item_name, cost, ship_date)"
-			+ " values(?,?,?,?,?,?,?,?)";
+    public static String[] names = new String[]{"orderId", "firstName", "lastName", "email", "cost", "itemId",
+            "itemName", "shipDate"};
 
-	@Autowired
-	public JobBuilderFactory jobBuilderFactory;
+    public static String ORDER_SQL = "select order_id, first_name, last_name, email, cost, item_id, item_name, ship_date "
+            + "from orders order by order_id";
 
-	@Autowired
-	public StepBuilderFactory stepBuilderFactory;
+    public static String INSERT_ORDER_SQL = "insert into "
+            + "SHIPPED_ORDER_OUTPUT(order_id, first_name, last_name, email, item_id, item_name, cost, ship_date)"
+            + " values(?,?,?,?,?,?,?,?)";
 
-	@Autowired
-	public DataSource dataSource;
+    @Autowired
+    private JobRepository jobRepository;
 
-	@Bean
-	public ItemWriter<Order> itemWriter() {
-		return new JdbcBatchItemWriterBuilder<Order>()
-				.dataSource(dataSource)
-				.sql(INSERT_ORDER_SQL)
-				.itemPreparedStatementSetter(new OrderItemPreparedStatementSetter())
-				.build();
-	}
+    @Autowired
+    private PlatformTransactionManager manager;
 
-	@Bean
-	public PagingQueryProvider queryProvider() throws Exception {
-		SqlPagingQueryProviderFactoryBean factory = new SqlPagingQueryProviderFactoryBean();
-		
-		factory.setSelectClause("select order_id, first_name, last_name, email, cost, item_id, item_name, ship_date");
-		factory.setFromClause("from orders");
-		factory.setSortKey("order_id");
-		factory.setDataSource(dataSource);
-		return factory.getObject();
-	}
+    @Autowired
+    public DataSource dataSource;
 
-	@Bean
-	public ItemReader<Order> itemReader() throws Exception {
-		return new JdbcPagingItemReaderBuilder<Order>()
-				.dataSource(dataSource)
-				.name("jdbcCursorItemReader")
-				.queryProvider(queryProvider())
-				.rowMapper(new OrderRowMapper())
-				.pageSize(10)
-				.build();
+    @Bean
+    public ItemWriter<Order> itemWriter() {
+        return new JdbcBatchItemWriterBuilder<Order>()
+                .dataSource(dataSource)
+                .sql(INSERT_ORDER_SQL)
+                .itemPreparedStatementSetter(new OrderItemPreparedStatementSetter())
+                .build();
+    }
 
-	}
+    @Bean
+    public PagingQueryProvider queryProvider() throws Exception {
+        SqlPagingQueryProviderFactoryBean factory = new SqlPagingQueryProviderFactoryBean();
 
-	@Bean
-	public Step chunkBasedStep() throws Exception {
-		return this.stepBuilderFactory.get("chunkBasedStep").<Order, Order>chunk(10).reader(itemReader())
-				.writer(itemWriter()).build();
-	}
+        factory.setSelectClause("select order_id, first_name, last_name, email, cost, item_id, item_name, ship_date");
+        factory.setFromClause("from orders");
+        factory.setSortKey("order_id");
+        factory.setDataSource(dataSource);
+        return factory.getObject();
+    }
 
-	@Bean
-	public Job job() throws Exception {
-		return this.jobBuilderFactory.get("job").start(chunkBasedStep()).build();
-	}
+    @Bean
+    public ItemReader<Order> itemReader() throws Exception {
+        return new JdbcPagingItemReaderBuilder<Order>()
+                .dataSource(dataSource)
+                .name("jdbcCursorItemReader")
+                .queryProvider(queryProvider())
+                .rowMapper(new OrderRowMapper())
+                .pageSize(10)
+                .build();
 
-	public static void main(String[] args) {
-		SpringApplication.run(LinkedinBatchApplication.class, args);
-	}
+    }
 
+    @Bean
+    public Step chunkBasedStep() throws Exception {
+        return new StepBuilder("chunkBasedStep", jobRepository)
+                .<Order, Order>chunk(10, manager)
+                .reader(itemReader())
+                .writer(itemWriter())
+                .build();
+    }
+
+    @Bean
+    public Job job() throws Exception {
+        return new JobBuilder("job", jobRepository)
+                .start(chunkBasedStep())
+                .build();
+    }
+
+    public static void main(String[] args) {
+        ConfigurableApplicationContext context = SpringApplication.run(LinkedinBatchApplication.class, args);
+        JobLauncher jobLauncher = context.getBean(JobLauncher.class);
+        Job deliverPackageJob = context.getBean("job", Job.class);
+
+        try {
+            JobExecution jobExecution = jobLauncher.run(deliverPackageJob, new JobParameters());
+            System.out.println("STATUS :" + jobExecution.getStatus());
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
 }

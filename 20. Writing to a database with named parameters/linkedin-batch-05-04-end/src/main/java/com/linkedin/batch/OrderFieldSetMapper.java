@@ -19,5 +19,4 @@ public class OrderFieldSetMapper implements FieldSetMapper<Order> {
 		order.setShipDate(fieldSet.readDate("ship_date"));
 		return order;
 	}
-
 }

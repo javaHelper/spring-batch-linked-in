@@ -16,5 +16,4 @@ public class DeliveryDecider implements JobExecutionDecider {
 		System.out.println("Decider result is:  " + result);
 		return new FlowExecutionStatus(result);
 	}
-
 }
